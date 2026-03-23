@@ -1,0 +1,5 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Futuros.Bot/Futuros.Bot.csproj" />
+  </Folder>
+</Solution>
