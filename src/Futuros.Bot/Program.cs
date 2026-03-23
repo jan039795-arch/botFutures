@@ -42,7 +42,7 @@ class Program
             })
             .AddSingleton<BinanceService>()
             .AddSingleton<BacktestService>()
-            .AddSingleton<NotificationService>()
+            .AddSingleton<NotificationService>(sp => new NotificationService(sp.GetRequiredService<ILogger<NotificationService>>()))
             .AddSingleton<TradingBot>()
             .AddSingleton<GridTradingBot>()
             .AddSingleton<ArbitrageBot>()
