@@ -41,31 +41,20 @@ public static class TestRun
         Console.WriteLine(candles.Count > 0 ? $"OK ({candles.Count} velas)" : "FALLO");
         Console.ResetColor();
 
-        // 3. Test leverage por símbolo
-        Console.WriteLine("\n  3. Configurar leverage 20x:");
-        foreach (var symbol in symbols)
-        {
-            Console.Write($"     {symbol,-10} ");
-            var ok = await binance.SetLeverageAsync(symbol);
-            Console.ForegroundColor = ok ? ConsoleColor.Green : ConsoleColor.Red;
-            Console.WriteLine(ok ? "OK" : "FALLO");
-            Console.ResetColor();
-        }
+        Console.WriteLine("\n  3. Seguridad PAPER ONLY:");
+        Console.ForegroundColor = BinanceService.PaperOnly && !binance.CanPlaceOrders
+            ? ConsoleColor.Green
+            : ConsoleColor.Red;
+        Console.WriteLine(BinanceService.PaperOnly && !binance.CanPlaceOrders
+            ? "     OK (rutas de orden deshabilitadas en el binario)"
+            : "     FALLO");
+        Console.ResetColor();
 
-        // 4. Test notificación
-        Console.Write("\n  4. Notificacion Windows Toast... ");
-        try
-        {
-            notifications.SendAlert("Test Multi-Symbol",
-                $"Bot conectado | {symbols.Count} pares activos");
-            Console.ForegroundColor = ConsoleColor.Green;
-            Console.WriteLine("OK (revisa tu pantalla)");
-        }
-        catch (Exception ex)
-        {
-            Console.ForegroundColor = ConsoleColor.Red;
-            Console.WriteLine($"FALLO ({ex.Message})");
-        }
+        // 4. Test Telegram real
+        Console.Write("\n  4. Telegram... ");
+        var telegram = await notifications.TestTelegramAsync();
+        Console.ForegroundColor = telegram.Success ? ConsoleColor.Green : ConsoleColor.Red;
+        Console.WriteLine(telegram.Success ? "OK (mensaje enviado)" : $"FALLO ({telegram.Message})");
         Console.ResetColor();
 
         // 5. Test logging
@@ -76,21 +65,9 @@ public static class TestRun
         Console.WriteLine(logFiles.Length > 0 ? $"OK ({logFiles.Length} archivo(s))" : "Sin archivos aun");
         Console.ResetColor();
 
-        // 6. Test orden BTCUSDT
-        Console.Write("\n  6. Orden prueba (BUY BTCUSDT + cierre)... ");
-        var buyOk = await binance.PlaceMarketOrderAsync("BTCUSDT", OrderSide.Buy);
-        if (buyOk)
-        {
-            await Task.Delay(1000);
-            var closeOk = await binance.ClosePositionAsync("BTCUSDT");
-            Console.ForegroundColor = ConsoleColor.Green;
-            Console.WriteLine($"OK (compra: OK, cierre: {(closeOk ? "OK" : "FALLO")})");
-        }
-        else
-        {
-            Console.ForegroundColor = ConsoleColor.Red;
-            Console.WriteLine("FALLO");
-        }
+        Console.Write("\n  6. Ordenes reales... ");
+        Console.ForegroundColor = ConsoleColor.Green;
+        Console.WriteLine("DESHABILITADAS");
         Console.ResetColor();
 
         Console.WriteLine();

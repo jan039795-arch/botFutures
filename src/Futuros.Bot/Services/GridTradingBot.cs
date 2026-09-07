@@ -1,4 +1,3 @@
-using Binance.Net.Enums;
 using Futuros.Bot.Exchange;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -38,7 +37,9 @@ public class GridTradingBot
         var totalInvestment = decimal.Parse(_config["GridTrading:Investment"] ?? "800");
         var upperPrice = decimal.Parse(_config["GridTrading:UpperPrice"] ?? "0");
         var lowerPrice = decimal.Parse(_config["GridTrading:LowerPrice"] ?? "0");
-        var paperMode = bool.Parse(_config["PaperTrading:Enabled"] ?? "true");
+        var requestedPaperMode = bool.Parse(_config["PaperTrading:Enabled"] ?? "true");
+        if (!requestedPaperMode)
+            _logger.LogWarning("PaperTrading:Enabled=false ignorado: Grid Bot es PAPER ONLY.");
 
         var currentPrice = await _binance.GetCurrentPriceAsync(symbol);
         if (currentPrice == 0)
@@ -82,7 +83,7 @@ public class GridTradingBot
 
         Console.ForegroundColor = ConsoleColor.Cyan;
         Console.WriteLine($"\n  ╔══════════════════════════════════════════════╗");
-        Console.WriteLine($"  ║         GRID TRADING BOT {(paperMode ? "[PAPER]" : "[LIVE]"),-10}        ║");
+        Console.WriteLine("  ║         GRID TRADING BOT [PAPER ONLY]           ║");
         Console.WriteLine($"  ╚══════════════════════════════════════════════╝");
         Console.ResetColor();
         Console.WriteLine($"  Symbol:     {symbol}");
@@ -90,7 +91,7 @@ public class GridTradingBot
         Console.WriteLine($"  Rango:      ${lowerPrice:F2} - ${upperPrice:F2}");
         Console.WriteLine($"  Grids:      {gridCount} | Spacing: ${gridSpacing:F2}");
         Console.WriteLine($"  Inversion:  ${totalInvestment:F2} (${investmentPerGrid:F2}/grid)");
-        Console.WriteLine($"  Modo:       {(paperMode ? "PAPER - sin ordenes reales" : "LIVE")}");
+        Console.WriteLine("  Modo:       PAPER ONLY - sin ordenes reales");
         Console.WriteLine();
 
         _logger.LogInformation("=== Grid Bot iniciado === {Symbol} | ${Lower:F2}-${Upper:F2} | {Grids} grids | ${Investment:F2}",
@@ -132,9 +133,6 @@ public class GridTradingBot
                     // BUY: precio baja y cruza el nivel
                     if (order.IsBuy && lastPrice > order.Price && currentPrice <= order.Price)
                     {
-                        if (!paperMode)
-                            await _binance.PlaceMarketOrderAsync(symbol, OrderSide.Buy);
-
                         order.Filled = true;
                         order.FilledAt = DateTime.UtcNow;
 
@@ -165,9 +163,6 @@ public class GridTradingBot
 
                         if (matchingBuy.Value != null)
                         {
-                            if (!paperMode)
-                                await _binance.PlaceMarketOrderAsync(symbol, OrderSide.Sell);
-
                             var buyPrice = matchingBuy.Key;
                             var profit = (order.Price - buyPrice) * matchingBuy.Value.Quantity;
                             var fee = order.Quantity * order.Price * 0.001m;

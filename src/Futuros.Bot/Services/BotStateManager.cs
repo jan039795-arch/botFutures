@@ -53,8 +53,7 @@ public class BotStateManager
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "No se pudo cargar el estado anterior, iniciando limpio");
-            return null;
+            throw new InvalidOperationException("Estado PAPER ilegible; se detiene para proteger el balance y las posiciones.", ex);
         }
     }
 
@@ -67,6 +66,9 @@ public class BotStateManager
 
 public class BotState
 {
+    public string StrategyName { get; set; } = "";
+    public string Interval { get; set; } = "";
+    public List<string> Symbols { get; set; } = new();
     public decimal Balance { get; set; }
     public decimal PeakBalance { get; set; }
     public decimal MaxDrawdown { get; set; }
@@ -77,6 +79,11 @@ public class BotState
     public DateTime LastUpdate { get; set; }
     public List<PositionState> Positions { get; set; } = new();
     public List<PaperTrade> TradeHistory { get; set; } = new();
+
+    public bool Matches(string strategyName, string interval, IReadOnlyList<string> symbols) =>
+        string.Equals(StrategyName, strategyName, StringComparison.Ordinal) &&
+        string.Equals(Interval, interval, StringComparison.OrdinalIgnoreCase) &&
+        Symbols.SequenceEqual(symbols, StringComparer.OrdinalIgnoreCase);
 }
 
 public class PositionState
@@ -90,4 +97,5 @@ public class PositionState
     public decimal MarginUsed { get; set; }
     public decimal DynamicSL { get; set; }
     public int CooldownRemaining { get; set; }
+    public DateTime LastProcessedCandleTime { get; set; }
 }

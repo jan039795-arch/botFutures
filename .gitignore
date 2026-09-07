@@ -17,11 +17,23 @@ publish/
 ## Build
 out/
 artifacts/
+upgrade-backups/
+validation-bin/
+v2-build/
+v2-runtime/
+scanner-runtime/
+dynamic-runtime/
+early-runtime/
 
 ## Data/Logs (no subir datos locales)
 **/data/
 **/logs/
+**/reports/
 *.log
+run-logs-v2/
+run-logs-scanner/
+run-logs-dynamic/
+run-logs-early/
 
 ## Secrets (NUNCA subir API keys)
 appsettings.json

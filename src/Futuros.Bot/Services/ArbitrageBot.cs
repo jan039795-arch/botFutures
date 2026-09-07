@@ -44,7 +44,9 @@ public class ArbitrageBot
 
     public async Task RunAsync(CancellationToken ct)
     {
-        var paperMode = bool.Parse(_config["PaperTrading:Enabled"] ?? "true");
+        var requestedPaperMode = bool.Parse(_config["PaperTrading:Enabled"] ?? "true");
+        if (!requestedPaperMode)
+            _logger.LogWarning("PaperTrading:Enabled=false ignorado: Arbitrage Bot es PAPER ONLY.");
         var investment = decimal.Parse(_config["Arbitrage:Investment"] ?? "500");
         var entryZScore = decimal.Parse(_config["Arbitrage:EntryZScore"] ?? "2.0");
         var exitZScore = decimal.Parse(_config["Arbitrage:ExitZScore"] ?? "0.5");
@@ -73,7 +75,7 @@ public class ArbitrageBot
 
         Console.ForegroundColor = ConsoleColor.Magenta;
         Console.WriteLine($"\n  ╔══════════════════════════════════════════════╗");
-        Console.WriteLine($"  ║       ARBITRAGE BOT {(paperMode ? "[PAPER]" : "[LIVE]"),-10}              ║");
+        Console.WriteLine("  ║       ARBITRAGE BOT [PAPER ONLY]                ║");
         Console.WriteLine($"  ╚══════════════════════════════════════════════╝");
         Console.ResetColor();
         Console.WriteLine($"  Inversion:     ${investment:F2}");

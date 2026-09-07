@@ -1,8 +1,6 @@
 using Binance.Net;
 using Binance.Net.Clients;
 using Binance.Net.Enums;
-using Binance.Net.Objects;
-using CryptoExchange.Net.Authentication;
 using Futuros.Bot.Models;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -14,22 +12,21 @@ public class BinanceService
     private readonly BinanceRestClient _client;
     private readonly ILogger<BinanceService> _logger;
     private readonly IConfiguration _config;
-    private readonly int _leverage;
+
+    public const bool PaperOnly = true;
+    public bool IsTestnet { get; }
+    public bool CanPlaceOrders => false;
 
     public BinanceService(IConfiguration config, ILogger<BinanceService> logger)
     {
         _config = config;
         _logger = logger;
-        _leverage = int.Parse(config["Binance:Leverage"] ?? "20");
 
-        var useTestnet = bool.Parse(config["Binance:UseTestnet"] ?? "true");
-        var apiKey = config["Binance:ApiKey"] ?? "";
-        var apiSecret = config["Binance:ApiSecret"] ?? "";
+        IsTestnet = bool.Parse(config["Binance:UseTestnet"] ?? "true");
 
         _client = new BinanceRestClient(options =>
         {
-            options.ApiCredentials = new ApiCredentials(apiKey, apiSecret);
-            if (useTestnet)
+            if (IsTestnet)
             {
                 options.Environment = BinanceEnvironment.Testnet;
             }
@@ -102,63 +99,66 @@ public class BinanceService
         return allCandles;
     }
 
-    public async Task<bool> SetLeverageAsync(string symbol)
-    {
-        var result = await _client.UsdFuturesApi.Account.ChangeInitialLeverageAsync(symbol, _leverage);
-        if (!result.Success)
-        {
-            _logger.LogError("[{Symbol}] Error configurando apalancamiento: {Error}", symbol, result.Error?.Message);
-            return false;
-        }
-        _logger.LogInformation("[{Symbol}] Apalancamiento configurado: {Leverage}x", symbol, _leverage);
-        return true;
-    }
-
-    public async Task<bool> PlaceMarketOrderAsync(string symbol, OrderSide side)
-    {
-        var qty = GetOrderQuantity(symbol);
-        var result = await _client.UsdFuturesApi.Trading.PlaceOrderAsync(
-            symbol, side, FuturesOrderType.Market, quantity: qty);
-
-        if (!result.Success)
-        {
-            _logger.LogError("[{Symbol}] Error orden {Side}: {Error}", symbol, side, result.Error?.Message);
-            return false;
-        }
-
-        _logger.LogInformation("[{Symbol}] Orden {Side} ejecutada: {OrderId} qty:{Qty}",
-            symbol, side, result.Data.Id, qty);
-        return true;
-    }
-
-    public async Task<bool> ClosePositionAsync(string symbol)
-    {
-        var positionResult = await _client.UsdFuturesApi.Account.GetPositionInformationAsync(symbol);
-        if (!positionResult.Success) return false;
-
-        var position = positionResult.Data.FirstOrDefault(p => p.Quantity != 0);
-        if (position == null) return true;
-
-        var side = position.Quantity > 0 ? OrderSide.Sell : OrderSide.Buy;
-        var qty = Math.Abs(position.Quantity);
-
-        var result = await _client.UsdFuturesApi.Trading.PlaceOrderAsync(
-            symbol, side, FuturesOrderType.Market, quantity: qty, reduceOnly: true);
-
-        if (!result.Success)
-        {
-            _logger.LogError("[{Symbol}] Error cerrando posicion: {Error}", symbol, result.Error?.Message);
-            return false;
-        }
-
-        _logger.LogInformation("[{Symbol}] Posicion cerrada: {Side} {Qty}", symbol, side, qty);
-        return true;
-    }
-
     public async Task<decimal> GetCurrentPriceAsync(string symbol)
     {
         var result = await _client.UsdFuturesApi.ExchangeData.GetPriceAsync(symbol);
-        return result.Success ? result.Data.Price : 0;
+        if (!result.Success)
+            throw new InvalidOperationException($"[{symbol}] Cotización no disponible; no se calcula equity: {result.Error?.Message}");
+        if (result.Data.Timestamp is not DateTime timestamp || DateTime.UtcNow - timestamp > TimeSpan.FromSeconds(60) || timestamp > DateTime.UtcNow.AddSeconds(10))
+            throw new InvalidOperationException($"[{symbol}] Cotización obsoleta; no se calcula equity.");
+        return Services.PaperExecution.ValidPrice(result.Data.Price);
+    }
+
+    public async Task<decimal> GetPaperEntryPriceAsync(string symbol, SignalType direction, decimal maximumSpread, CancellationToken ct)
+    {
+        var result = await _client.UsdFuturesApi.ExchangeData.GetBookPriceAsync(symbol, ct: ct);
+        if (!result.Success) throw new InvalidOperationException($"[{symbol}] Libro no disponible; entrada PAPER rechazada.");
+        var bid = Services.PaperExecution.ValidPrice(result.Data.BestBidPrice);
+        var ask = Services.PaperExecution.ValidPrice(result.Data.BestAskPrice);
+        if (ask < bid || (ask / bid - 1m) * 100m > maximumSpread ||
+            result.Data.Timestamp is not DateTime timestamp || DateTime.UtcNow - timestamp > TimeSpan.FromSeconds(30) || timestamp > DateTime.UtcNow.AddSeconds(10))
+            throw new InvalidOperationException($"[{symbol}] Spread/frescura del libro fuera de límites; entrada PAPER rechazada.");
+        return direction == SignalType.Long ? ask : bid;
+    }
+
+    /// <summary>
+    /// Calcula el ajuste porcentual sobre el margen por funding durante una
+    /// posicion paper. Un funding positivo lo paga el long y lo recibe el short.
+    /// Usa exclusivamente el endpoint publico de historial de funding.
+    /// </summary>
+    public async Task<decimal> GetFundingAdjustmentPercentAsync(
+        string symbol,
+        DateTime startTime,
+        DateTime endTime,
+        SignalType direction,
+        int leverage,
+        CancellationToken ct = default,
+        bool requireSuccess = false)
+    {
+        if (endTime <= startTime || leverage <= 0)
+            return 0;
+
+        var result = await _client.UsdFuturesApi.ExchangeData.GetFundingRatesAsync(
+            symbol,
+            startTime,
+            endTime,
+            limit: 1000,
+            ct: ct);
+
+        if (!result.Success)
+        {
+            if (requireSuccess)
+                throw new InvalidOperationException($"[{symbol}] Funding no disponible; no se confirma el cierre PAPER: {result.Error?.Message}");
+            _logger.LogWarning(
+                "[{Symbol}] No se pudo contabilizar funding paper: {Error}",
+                symbol,
+                result.Error?.Message);
+            return 0;
+        }
+
+        var accumulatedRate = result.Data.Sum(item => item.FundingRate);
+        var directionMultiplier = direction == SignalType.Long ? -1m : 1m;
+        return accumulatedRate * 100m * leverage * directionMultiplier;
     }
 
     public KlineInterval ParseInterval(string interval) => interval.ToLower() switch
@@ -173,4 +173,5 @@ public class BinanceService
         "1d" => KlineInterval.OneDay,
         _ => KlineInterval.FifteenMinutes
     };
+
 }
